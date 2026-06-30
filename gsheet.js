@@ -1,13 +1,23 @@
-let {google} = require('googleapis');
+let {auth, sheets: sheetsApi} = require('@googleapis/sheets');
 
 module.exports = function(RED) {
     function gSheet(config) {
         RED.nodes.createNode(this, config);
         var node = this;
-        this.creds = JSON.parse(RED.nodes.getNode(config.creds).credentials.creds);
+        try {
+          this.creds = JSON.parse(RED.nodes.getNode(config.creds).credentials.creds);
+        } catch (e) {
+          this.creds = null;
+          node.status({fill:"red", shape:"ring", text:"invalid credentials"});
+        }
         this.method = config.method;
         this.flatten = config.flatten
         node.on('input', function(msg) {
+          if(!node.creds){
+            node.error("Google Sheets credentials are missing or invalid");
+            node.status({fill:"red", shape:"ring", text:"invalid credentials"});
+            return;
+          }
           if(!config.sheet){
             this.sheet = msg.sheet
           } else {
@@ -22,18 +32,16 @@ module.exports = function(RED) {
           } else {
             this.cells = config.cells;
           }
-			    let jwtClient = new google.auth.JWT(
-			       this.creds.client_email,
-			       null,
-			       this.creds.private_key,
-			       ['https://www.googleapis.com/auth/spreadsheets',
-			        'https://www.googleapis.com/auth/drive']
-			     );
+			    let jwtClient = new auth.JWT({
+			       email: this.creds.client_email,
+			       key: this.creds.private_key,
+			       scopes: ['https://www.googleapis.com/auth/spreadsheets']
+			     });
            let sheet = this.sheet;
            let cells = this.cells;
            let method = this.method;
            let flaten = this.flatten;
-           let sheets = google.sheets('v4');
+           let sheets = sheetsApi('v4');
 			     jwtClient.authorize(function (err, tokens) {
 			       if (err) {
 			         node.error("Auth Error: " +err);
@@ -49,10 +57,11 @@ module.exports = function(RED) {
     				         if (err) {
     						       node.error('The API returned an error: ' + err, msg);
     				         } else {
+                       let values = response.data.values || [];
                        if (flaten){
-                        msg.payload = response.data.values.flat();
+                        msg.payload = values.flat();
                        } else {
-                        msg.payload = response.data.values;
+                        msg.payload = values;
                        }
     						       node.send(msg);
     				         }
@@ -129,8 +138,6 @@ module.exports = function(RED) {
         });
   }
   
-  
-  
   function gauth(n){
      RED.nodes.createNode(this, n);
      this.creds = n.creds;
@@ -141,16 +148,4 @@ module.exports = function(RED) {
      creds: {type:"text"}
    }
   });  
-}
-
-function flatten(arr) {
-  if (arr.length == 1 && arr[0].length == 1){
-      return arr[0][0];
-  } else if (arr.length != 1 && arr[0].length == 1){
-    return arr.reduce((acc, val) => acc.concat(val), []);
-  } else if (arr.length == 1 && arr[0].length != 1){
-    return arr.reduce((acc, val) => acc.concat(val), []);
-  } else{
-    return arr
-  }
 }
